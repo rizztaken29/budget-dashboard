@@ -13,6 +13,8 @@ export const CATEGORIES = [
   { name: 'Transport', color: '#06b6d4' },
   { name: 'Travel', color: '#fb923c' },
   { name: 'Health', color: '#84cc16' },
+  { name: 'Bargeld', color: '#facc15' },
+  { name: 'Block Account Setup', color: '#94a3b8' },
   { name: 'Other', color: '#64748b' },
 ]
 
@@ -63,9 +65,28 @@ export const DEFAULT_FIXED = [
 export const DEFAULT_ACCOUNTS = [
   { id: 'expatrio', name: 'Expatrio', start: 1827.67, snapshot: '2026-12-31' },
   { id: 'db', name: 'Deutsche Bank', start: 256.03, snapshot: '2026-12-31' },
+  { id: 'blocked', name: 'Blocked account', start: 8008, snapshot: '2026-12-31' },
+  { id: 'cash', name: 'Cash', start: 550, snapshot: '2026-09-28' },
+  { id: 'forex', name: 'Forex card', start: 150.32, snapshot: '2026-11-25' },
 ]
 
-export const ACCOUNTS = ['Expatrio', 'Deutsche Bank']
+export const ACCOUNTS = ['Expatrio', 'Deutsche Bank', 'Blocked account', 'Cash', 'Forex card']
+
+// 1 EUR = 111 INR (fixed conversion the user specified)
+export const INR_PER_EUR = 111
+const inr = (v) => Math.round((v / INR_PER_EUR) * 100) / 100
+
+// Total received from the blocked account to date: 4 × €992
+// (M1 28.09, M2 24.10, M3 24.11, M4 24.12 — see Sperrkonto statement)
+export const TOTAL_INCOME = 3968
+
+// The forex card (NIYOX / DCB Bank, INR) is topped up by family transfers,
+// not out of the €992. Anything paid from it is tracked SEPARATELY: it is
+// excluded from the total-spent KPI and from the category caps, but still
+// appears on the expense table and on the Forex card balance.
+export const SEPARATE_ACCOUNTS = ['Forex card']
+export const isSeparate = (e) => SEPARATE_ACCOUNTS.includes(e.account)
+export const budgetExpenses = (list) => list.filter((e) => !isSeparate(e))
 
 // ── Recurring schedule ─────────────────────────────────────────
 // Fixed expenses with a `day` auto-post against account balances;
@@ -75,6 +96,8 @@ export const SCHEDULE = [
   { id: 'sched-income', name: 'Income', amount: 992, day: 25, account: 'Expatrio', direction: 1 },
   { id: 'sched-allow-out', name: 'Allowance → DB', amount: 320, day: 26, account: 'Expatrio', direction: -1 },
   { id: 'sched-allow-in', name: 'Allowance', amount: 320, day: 26, account: 'Deutsche Bank', direction: 1 },
+  { id: 'sched-block-out', name: 'Payout → Expatrio', amount: 992, day: 24, account: 'Blocked account', direction: -1 },
+  { id: 'sched-block-sub', name: 'Subscription', amount: 9, day: 10, account: 'Blocked account', direction: -1 },
 ]
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -142,6 +165,8 @@ export const DEFAULT_BUDGETS = {
   Travel: 9,
   Health: 0,
   Other: 2,
+  Bargeld: 0,
+  'Block Account Setup': 0,
 }
 
 // ── Real data imported from bank statements ─────────────────────
@@ -243,26 +268,88 @@ function statementExpenses() {
     ['2026-12-21', 'Gift for Anoli', 'Shopping', 17.73, 'anoli gift'],
     ['2026-12-22', 'Prague hostel', 'Travel', 28.0, 'Prague trip'],
     ['2026-12-26', 'Dumbbell set', 'Shopping', 35.0, 'fitness gear'],
+    // Blocked account (Sperrkonto) fees — UniCredit statement, balance
+    // 8008 @ 31.12.2026 already nets these out, so they carry NO account
+    // and never deduct from the balance card. They count as expenditure.
+    ['2026-08-11', 'One-off onboarding payment', 'Block Account Setup', 119.0, 'Sperrkonto GPX588812250', ''],
+    ['2026-09-10', 'Subscription fee', 'Block Account Setup', 9.0, 'Sperrkonto', ''],
+    ['2026-09-28', 'Expatrio Exc', 'Block Account Setup', 100.0, 'Sperrkonto', ''],
+    ['2026-10-10', 'Subscription fee', 'Block Account Setup', 9.0, 'Sperrkonto', ''],
+    ['2026-11-10', 'Subscription fee', 'Block Account Setup', 9.0, 'Sperrkonto', ''],
+    ['2026-12-10', 'Subscription fee', 'Block Account Setup', 9.0, 'Sperrkonto', ''],
+    // Cash: €550 on arrival 28.09 → €110 left on 31.12 = €440 used.
+    // Single entry, dated at arrival so it stays out of December.
+    ['2026-09-28', 'Cash used since arrival', 'Bargeld', 440.0, '550 on 28.09 → 110 left on 31.12', 'Cash'],
+    // ── Forex card (NIYOX / DCB Bank, acct 08014600022796) ─────
+    // Statement 09.09–25.11.2026, 1 EUR = 111 INR. Every row verified
+    // against the printed balance column: total debits Rs 56,737.05,
+    // less refunds/reversals = Rs 54,226.28 = €488.54.
+    // Excluded: Rs 61,701 card loading + top-ups + Rs 15 interest (not
+    // spending), 3× NEU'LH VS/REV pairs (net 0) and the fully refunded
+    // ALDI 02.10 (Rs 1,541.59 back via VCR Rs 1,284.66 + TCS Rs 256.93).
+    // Account 'Forex card' ⇒ tracked separately from the €992 budget.
+    ['2026-09-28', 'DB Vertrieb/GmbH', 'Transport', 3.55, 'DB ticket - Rs 394.25', 'Forex card'],
+    ['2026-09-28', 'MUC Airport/Gastro', 'Dining', 4.05, 'Munich airport food court - Rs 449.00', 'Forex card'],
+    ['2026-09-28', 'MUC Airport/Gastro', 'Dining', 6.12, 'Munich airport food court - Rs 678.98', 'Forex card'],
+    ['2026-09-28', 'REWE Domini/ue Muelle', 'Groceries', 6.57, 'REWE - Rs 729.36', 'Forex card'],
+    ['2026-09-29', 'DB Vertrieb/GmbH', 'Transport', 3.55, 'DB ticket - Rs 393.72', 'Forex card'],
+    ['2026-09-29', 'DB Vertrieb/GmbH', 'Transport', 3.55, 'DB ticket - Rs 393.72', 'Forex card'],
+    ['2026-09-29', 'DB Vertrieb/GmbH', 'Transport', 9.36, 'DB ticket - Rs 1,038.99', 'Forex card'],
+    ['2026-09-29', 'DM DROGERIE', 'Shopping', 10.44, 'dm drogerie - Rs 1,159.29', 'Forex card'],
+    ['2026-09-29', 'SumUp *PatrickLiebig', 'Coffee', 15.76, 'SumUp merchant - Rs 1,749.88', 'Forex card'],
+    ['2026-09-30', 'DB Vertrieb/GmbH', 'Transport', 4.26, 'DB ticket - Rs 472.76', 'Forex card'],
+    ['2026-09-30', 'ALDI Nord', 'Aldi', 8.46, 'Aldi - Rs 938.97', 'Forex card'],
+    ['2026-09-30', 'REWE Domini/ue Muelle', 'Groceries', 11.94, 'REWE - Rs 1,325.28', 'Forex card'],
+    ['2026-09-30', 'TEDI Fil 6/40', 'Shopping', 31.65, 'Tedi - Rs 3,512.92', 'Forex card'],
+    ['2026-10-01', 'PRIMARK DRE/DEN', 'Shopping', 57.88, 'Primark Dresden - Rs 6,424.58', 'Forex card'],
+    ['2026-10-03', 'NYX*PCMietw/schGmbH', 'Laundry', 3.53, 'washing machines, 16.7% cashback credited back Nov - Rs 391.46', 'Forex card'],
+    ['2026-10-03', 'Jann Bauermeister', 'Dining', 6.11, 'Rs 678.53', 'Forex card'],
+    ['2026-10-05', 'EDEKA Zscharn', 'Groceries', 2.27, 'EDEKA - Rs 251.84', 'Forex card'],
+    ['2026-10-05', 'REWE Domini/ue Muelle', 'Groceries', 18.47, 'REWE - Rs 2,049.95', 'Forex card'],
+    ['2026-10-06', 'EDK*Haferker Stores', 'Coffee', 5.75, 'bakery - Rs 638.09', 'Forex card'],
+    ['2026-10-06', 'ALDI Nord', 'Aldi', 10.51, 'Aldi - Rs 1,166.78', 'Forex card'],
+    ['2026-10-06', 'TEDI Fil 6/40', 'Shopping', 20.82, 'Tedi - Rs 2,311.42', 'Forex card'],
+    ['2026-10-07', '3A06 Dresden-Altstadt', 'Groceries', 6.62, '3A06 Dresden-Altstadt - Rs 734.93', 'Forex card'],
+    ['2026-10-09', 'Mensa Neue', 'Mensa', 23.5, 'Mensa - Rs 2,608.76', 'Forex card'],
+    ['2026-10-10', 'ALDI Nord', 'Aldi', 27.1, 'Aldi - Rs 3,007.94', 'Forex card'],
+    ['2026-10-10', 'REWE Domini/ue Muelle', 'Groceries', 11.21, 'REWE - Rs 1,244.71', 'Forex card'],
+    ['2026-10-11', 'NYX*PCMietw/schGmbH', 'Laundry', 3.53, 'washing machines, 16.7% cashback credited back Nov - Rs 391.84', 'Forex card'],
+    ['2026-10-13', '3A06 Dresden-Altstadt', 'Groceries', 24.37, '3A06 Dresden-Altstadt - Rs 2,705.20', 'Forex card'],
+    ['2026-10-13', 'REWE Domini/ue Muelle', 'Groceries', 1.97, 'REWE - Rs 218.44', 'Forex card'],
+    ['2026-10-14', '3A06 Dresden-Altstadt', 'Groceries', 15.35, '3A06 Dresden-Altstadt - Rs 1,703.95', 'Forex card'],
+    ['2026-10-14', 'DM DROGERIE', 'Shopping', 5.78, 'dm drogerie - Rs 641.06', 'Forex card'],
+    ['2026-10-14', 'Saigon Miniarkt', 'Groceries', 15.89, 'Saigon minimarket - Rs 1,764.20', 'Forex card'],
+    ['2026-10-14', 'TEDI', 'Shopping', 2.31, 'Tedi - Rs 256.43', 'Forex card'],
+    ['2026-10-17', 'ALDI Nord', 'Aldi', 50.7, 'Aldi - Rs 5,627.77', 'Forex card'],
+    ['2026-10-20', 'Cafeteria Zbradiele', 'Mensa', 2.37, 'Rs 262.54', 'Forex card'],
+    ['2026-10-21', 'ALDI Nord', 'Aldi', 2.59, 'Aldi - Rs 287.51', 'Forex card'],
+    ['2026-10-21', 'Mensa Neue', 'Mensa', 23.13, 'Mensa - Rs 2,566.98', 'Forex card'],
+    ['2026-10-23', 'TEDI Fil 6/40', 'Shopping', 3.47, 'Tedi - Rs 384.78', 'Forex card'],
+    ['2026-10-24', 'NYX*PCMietw/schGmbH', 'Laundry', 3.46, 'washing machines, 16.7% cashback credited back Nov - Rs 384.10', 'Forex card'],
+    ['2026-10-24', 'ALN 48 GmbH', 'Entertainment', 5.42, 'late-night venue 00:49 / 01:45 - recategorise if needed - Rs 601.75', 'Forex card'],
+    ['2026-10-24', 'REWE Domini/ue Muelle', 'Groceries', 10.9, 'REWE - Rs 1,209.90', 'Forex card'],
+    ['2026-10-25', 'ALN 48 GmbH', 'Entertainment', 4.27, 'late-night venue 00:49 / 01:45 - recategorise if needed - Rs 473.72', 'Forex card'],
   ]
-  return rows.map(([date, name, category, amount, note], i) => ({
+  return rows.map(([date, name, category, amount, note, account = ''], i) => ({
     id: `db-${i}`,
     name,
     category,
     amount,
     date,
     note,
+    account,
   }))
 }
 
 // ── Persistence ─────────────────────────────────────────────────
 const K = {
-  // v7 keys are intentionally preserved so existing entries are untouched
-  expenses: 'budget-dashboard.v7.expenses',
+  // v11: forex card transaction import (41 rows)
+  expenses: 'budget-dashboard.v11.expenses',
   budgets: 'budget-dashboard.v7.budgets',
   income: 'budget-dashboard.v7.income',
   variable: 'budget-dashboard.v7.variable',
   fixed: 'budget-dashboard.v9.fixed',
-  accounts: 'budget-dashboard.v8.accounts',
+  accounts: 'budget-dashboard.v11.accounts',
 }
 
 function load(key, fallback) {

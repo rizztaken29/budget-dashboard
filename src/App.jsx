@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   useExpenses, useBudgets, useFixed, useIncome, useVariableBudget, useAccounts,
-  fixedTotal, todayISO,
+  fixedTotal, todayISO, budgetExpenses,
 } from './lib/store'
 import MatrixRain from './components/MatrixRain'
 import SummaryCards from './components/SummaryCards'
@@ -35,6 +35,11 @@ export default function App() {
   const [editing, setEditing] = useState(null)
 
   const months = useMemo(() => lastMonths(6), [])
+
+  // Forex-card spending runs on its own money, so it is kept out of the
+  // €992 budget: KPI totals, category caps and charts use `main` only,
+  // while the expense table and account balances see everything.
+  const main = useMemo(() => budgetExpenses(expenses), [expenses])
 
   const ft = fixedTotal(fixed)
   const totalBudget = ft + Number(variable || 0)
@@ -102,13 +107,13 @@ export default function App() {
 
       <main className="relative z-10 mx-auto max-w-7xl space-y-4 px-4 py-6">
         <SummaryCards
-          expenses={expenses} month={month} income={income} totalBudget={totalBudget} ft={ft}
+          expenses={main} month={month} income={income} totalBudget={totalBudget} ft={ft}
         />
 
         <AccountBalances accounts={accounts} expenses={expenses} fixed={fixed} month={month} />
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="lg:col-span-2"><CategoryPie expenses={expenses} month={month} /></div>
+          <div className="lg:col-span-2"><CategoryPie expenses={main} month={month} /></div>
           <BudgetOverview
             income={income} setIncome={setIncome}
             variable={variable} setVariable={setVariable}
@@ -117,8 +122,8 @@ export default function App() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <BudgetList budgets={budgets} setBudgets={setBudgets} expenses={expenses} month={month} />
-          <div className="lg:col-span-2"><MonthlyTrend expenses={expenses} months={months} /></div>
+          <BudgetList budgets={budgets} setBudgets={setBudgets} expenses={main} month={month} />
+          <div className="lg:col-span-2"><MonthlyTrend expenses={main} months={months} /></div>
         </div>
 
         <ExpenseTable expenses={expenses} month={month} onEdit={edit} onDelete={remove} />

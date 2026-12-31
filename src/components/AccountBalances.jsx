@@ -1,4 +1,4 @@
-import { moneyExact, monthLabel, postedSchedule, upcomingSchedule } from '../lib/store'
+import { moneyExact, monthLabel, postedSchedule, upcomingSchedule, SEPARATE_ACCOUNTS } from '../lib/store'
 
 const todayISO = () => new Date().toISOString().slice(0, 10)
 
@@ -30,10 +30,17 @@ export default function AccountBalances({ accounts, expenses, fixed, month }) {
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {accounts.map((acc) => {
         const attributed = expenses.filter((e) => e.account === acc.name)
-        const manual = attributed.reduce((s, e) => s + e.amount, 0)
+        // The snapshot already includes everything up to its own date, so
+        // only expenses on or after that date may deduct from it.
+        const manual = attributed
+          .filter((e) => e.date >= acc.snapshot)
+          .reduce((s, e) => s + e.amount, 0)
         const posted = postedSchedule(acc.snapshot, today, fixed).filter((p) => p.account === acc.name)
         const postedNet = posted.reduce((s, p) => s + p.direction * p.amount, 0)
         const balance = acc.start - manual + postedNet
+
+        const separate = SEPARATE_ACCOUNTS.includes(acc.name)
+        const separateSpend = separate ? attributed.reduce((s, e) => s + e.amount, 0) : 0
 
         const monthSpent = attributed
           .filter((e) => e.date.startsWith(month))
@@ -96,6 +103,13 @@ export default function AccountBalances({ accounts, expenses, fixed, month }) {
               </p>
 
               <ScheduleLine label="posted since snapshot:" items={posted} sign={postedNet} />
+              {separate && separateSpend > 0 && (
+                <p className="font-mono text-muted/80">
+                  spent on card{' '}
+                  <span className="text-term">{moneyExact(separateSpend)}</span>
+                  <span className="text-muted/60"> · tracked separately, outside the €992 budget</span>
+                </p>
+              )}
               <ScheduleLine label={`upcoming ${today} → ${addDays(today, 60)}:`} items={credits} sign={1} />
               <ScheduleLine label="" items={debits} sign={-1} />
 
